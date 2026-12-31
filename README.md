@@ -38,4 +38,5 @@ make package-zip
 - [Architecture & Diagrams](docs/architecture.md)
 - [API Reference](docs/api.md)
 - [Runbook](docs/runbook.md)
+- [Known Limitations & Scaling Notes](docs/limitations.md)
 - [ADRs](docs/adr/)
