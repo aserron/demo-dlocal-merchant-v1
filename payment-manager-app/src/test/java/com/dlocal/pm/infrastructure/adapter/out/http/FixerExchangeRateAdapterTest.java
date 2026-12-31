@@ -1,8 +1,10 @@
 package com.dlocal.pm.infrastructure.adapter.out.http;
 
+import com.dlocal.pm.domain.exception.ExchangeRateUnavailableException;
 import com.dlocal.pm.domain.model.CurrencyCode;
 import com.dlocal.pm.domain.model.Money;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
@@ -15,6 +17,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -41,33 +45,86 @@ class FixerExchangeRateAdapterTest {
     void cachesRatesFor30SecondsAndRefreshesAfterwards() {
         RestTemplate restTemplate = mock(RestTemplate.class);
         MutableClock clock = new MutableClock(Instant.parse("2026-12-31T05:00:00Z"));
+        when(restTemplate.getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class)))
+                .thenReturn(validResponse("1.20", "6.00"));
+
+        FixerExchangeRateAdapter adapter = new FixerExchangeRateAdapter(
+                restTemplate, "http://fixer.test/latest", "secret", Duration.ofSeconds(30), clock);
+
+        assertEquals(new BigDecimal("1.20"), adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("6"))).amount());
+
+        clock.advanceSeconds(29);
+        assertEquals(new BigDecimal("2.40"), adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("12"))).amount());
+        verify(restTemplate, times(1)).getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class));
+
+        clock.advanceSeconds(2);
+        adapter.convertToUsd(CurrencyCode.of("EUR"), Money.ofPositive(new BigDecimal("10")));
+        verify(restTemplate, times(2)).getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class));
+    }
+
+    @Test
+    void fallsBackToStaleCacheWithinMaxStaleWindowAndBacksOffOnTimeout() {
+        RestTemplate restTemplate = mock(RestTemplate.class);
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-31T05:00:00Z"));
+        when(restTemplate.getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class)))
+                .thenReturn(validResponse("1.20", "6.00"))
+                .thenThrow(new ResourceAccessException("Read timed out"));
+
+        FixerExchangeRateAdapter adapter = new FixerExchangeRateAdapter(
+                restTemplate, "http://fixer.test/latest", "secret",
+                Duration.ofSeconds(30), Duration.ofSeconds(120), Duration.ofSeconds(10), clock);
+
+        // Warm cache
+        assertEquals(new BigDecimal("1.20"), adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("6"))).amount());
+
+        // TTL expires, fixer times out -> uses stale cache
+        clock.advanceSeconds(35);
+        assertEquals(new BigDecimal("1.20"), adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("6"))).amount());
+        verify(restTemplate, times(2)).getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class));
+
+        // Within 10s backoff -> does NOT call fixer again
+        clock.advanceSeconds(5);
+        assertEquals(new BigDecimal("1.20"), adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("6"))).amount());
+        verify(restTemplate, times(2)).getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class));
+
+        // Past maxStale (120s) -> throws
+        clock.advanceSeconds(100);
+        assertThrows(ExchangeRateUnavailableException.class,
+                () -> adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("6"))));
+    }
+
+    @Test
+    void surfacesFixerErrorPayloadWithoutLeakingApiKey() {
+        RestTemplate restTemplate = mock(RestTemplate.class);
+        FixerExchangeRateAdapter.FixerResponse errorResp = new FixerExchangeRateAdapter.FixerResponse();
+        errorResp.success = false;
+        errorResp.error = new FixerExchangeRateAdapter.FixerError();
+        errorResp.error.code = 101;
+        errorResp.error.info = "Invalid access key";
+
+        when(restTemplate.getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class)))
+                .thenReturn(errorResp);
+
+        FixerExchangeRateAdapter adapter = new FixerExchangeRateAdapter(
+                restTemplate, "http://fixer.test/latest", "super-secret-key",
+                Duration.ofSeconds(30), Duration.ofSeconds(300), Duration.ofSeconds(10), Clock.systemUTC());
+
+        ExchangeRateUnavailableException ex = assertThrows(ExchangeRateUnavailableException.class,
+                () -> adapter.convertToUsd(CurrencyCode.of("EUR"), Money.ofPositive(new BigDecimal("10"))));
+        assertTrue(ex.getMessage().contains("101"));
+        assertTrue(!ex.getMessage().contains("super-secret-key"));
+    }
+
+    private static FixerExchangeRateAdapter.FixerResponse validResponse(String usd, String brl) {
         FixerExchangeRateAdapter.FixerResponse response = new FixerExchangeRateAdapter.FixerResponse();
         response.success = true;
         response.base = "EUR";
         Map<String, BigDecimal> rates = new HashMap<>();
         rates.put("EUR", BigDecimal.ONE);
-        rates.put("USD", new BigDecimal("1.20"));
-        rates.put("BRL", new BigDecimal("6.00"));
+        rates.put("USD", new BigDecimal(usd));
+        rates.put("BRL", new BigDecimal(brl));
         response.rates = rates;
-
-        when(restTemplate.getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class)))
-                .thenReturn(response);
-
-        FixerExchangeRateAdapter adapter = new FixerExchangeRateAdapter(
-                restTemplate, "http://fixer.test/latest", "secret", Duration.ofSeconds(30), clock);
-
-        // 6.00 BRL -> (1.20 / 6.00) * 6.00 = 1.20 USD
-        assertEquals(new BigDecimal("1.20"), adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("6"))).amount());
-
-        // Advance 29s: MUST reuse cache
-        clock.advanceSeconds(29);
-        assertEquals(new BigDecimal("2.40"), adapter.convertToUsd(CurrencyCode.of("BRL"), Money.ofPositive(new BigDecimal("12"))).amount());
-        verify(restTemplate, times(1)).getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class));
-
-        // Advance +2s (total 31s): MUST refresh
-        clock.advanceSeconds(2);
-        adapter.convertToUsd(CurrencyCode.of("EUR"), Money.ofPositive(new BigDecimal("10")));
-        verify(restTemplate, times(2)).getForObject(anyString(), eq(FixerExchangeRateAdapter.FixerResponse.class));
+        return response;
     }
 
     private static final class MutableClock extends Clock {
