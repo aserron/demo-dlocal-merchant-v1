@@ -58,13 +58,14 @@ services:
       merchant-app:
         condition: service_started
     environment:
-      SPRING_PROFILES_ACTIVE: ${PM_PROFILES:-docker,mock-fx}
+      SPRING_PROFILES_ACTIVE: ${PM_PROFILES:-docker}
       SERVER_PORT: 8080
       DB_URL: jdbc:mysql://mysql:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       DB_USER: ${DB_USER:-dlocal}
       DB_PASSWORD: ${DB_PASSWORD:-dlocal}
       MERCHANT_BASE_URL: http://merchant-app:8081
-      FIXER_API_URL: ${FIXER_API_URL:-http://data.fixer.io/api/latest}
+      FRANKFURTER_API_URL: ${FRANKFURTER_API_URL:-https://api.frankfurter.dev/v1/latest?from=USD}
+      FIXER_API_URL: ${FIXER_API_URL:-https://data.fixer.io/api/latest}
       FIXER_API_KEY: ${FIXER_API_KEY:-}
       FIXER_CACHE_SECONDS: ${FIXER_CACHE_SECONDS:-30}
       BATCH_INTERVAL_MS: ${BATCH_INTERVAL_MS:-30000}

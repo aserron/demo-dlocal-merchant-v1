@@ -35,9 +35,10 @@ This document tracks intentional trade-offs and known limitations of the current
 - **Limitation:** With N horizontally scaled instances, fixer.io could be called up to N times per 30s.
 - **Mitigation:** Move the 30s rate cache to a shared store (e.g., Redis) if deploying multiple replicas with strict global rate limiting.
 
-## 6. fixer.io Free-Tier Constraints
-- Free-tier fixer.io requires an `access_key` and locks base currency to `EUR`. Cross-rate conversion to USD (`amount * rate(USD) / rate(source)`) is implemented accordingly.
-- Offline/local demos use the `mock-fx` Spring `@Profile` (`StubExchangeRateAdapter`) with static EUR-based rates.
+## 6. FX Provider Trade-offs (Frankfurter vs fixer.io)
+- **Default (`!mock-fx & !fixer`):** Uses **Frankfurter** (`https://api.frankfurter.dev/v1/latest?from=USD`, ECB-backed, keyless, no 100/mo quota). Note that ECB rates cover 29 major currencies (`EUR`, `BRL`, `GBP`, `CAD`, `JPY`, `MXN`, etc.) and do **not** include `ARS` or `UYU`.
+- **Optional `fixer` profile:** Free-tier fixer.io requires an `access_key`, locks base currency to `EUR`, and caps free usage at **100 requests/month** (set `FIXER_CACHE_SECONDS=3600` to avoid burning quota). Cross-rate conversion to USD (`amount * rate(USD) / rate(source)`) is implemented accordingly.
+- **Optional `mock-fx` profile:** Uses `StubExchangeRateAdapter` with static EUR-based rates (including `ARS` and `UYU`) for offline/load tests.
 
 ## 7. Synchronous Outbound Calls & Events
 - `CHECK` and cache-miss fixer.io HTTP requests run synchronously on Jetty worker threads with explicit `3s` connect / `5s` read timeouts.

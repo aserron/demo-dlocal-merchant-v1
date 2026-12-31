@@ -15,7 +15,7 @@ Java 8 + Spring Framework 5 + Embedded Jetty 9.4 + MySQL 5.7 implementation of t
 - **Hexagonal Architecture (Ports & Adapters)**: Pure Java 8 `domain/` layers decoupled from Spring, JDBC, Jackson, and HTTP.
 - **UUIDv7 + `BINARY(16)`**: RFC 9562 time-ordered UUIDs stored in big-endian `BINARY(16)` in MySQL 5.7 for monotonic InnoDB PK appends (55% smaller than `CHAR(36)`). See [ADR 0003](docs/adr/0003-uuid-v7-binary16-mysql57.md).
 - **Idempotency**: DB-enforced `UNIQUE KEY (merchant_id, transaction_id)` checked prior to FX lookup with race-safe `DuplicateKeyException` fallback.
-- **fixer.io Rate Limiting**: Thread-safe 30-second rate cache with EUR-base cross-rate conversion and `mock-fx` Spring profile for offline execution.
+- **FX Provider Strategy (3 Spring profiles):** Default live **Frankfurter API** (`https://api.frankfurter.dev/v1/latest?from=USD`, no key required, single-flight 30s cache + 10s failure backoff + 300s stale fallback); optional `fixer` profile (with `FIXER_API_KEY`) and `mock-fx` offline profile. See [ADR 0010](docs/adr/0010-frankfurter-default-fx-provider.md).
 - **Covering Index**: `idx_merchant_created_status (merchant_id, created_at, status, amount_usd)` allows `GET /balance` index-only scans.
 - **Spring 5 Features**: Constructor DI, `@Profile`, `@Transactional`, `@EnableScheduling` with dedicated `ThreadPoolTaskScheduler`, `ApplicationEventPublisher` domain events, `@RestControllerAdvice`.
 
