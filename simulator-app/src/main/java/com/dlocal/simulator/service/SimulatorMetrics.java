@@ -108,8 +108,13 @@ public class SimulatorMetrics {
     }
 
     public Map<String, Object> snapshot(boolean running) {
+        long minLatency = 0;
+        long p50Latency = 0;
         long avgLatency = 0;
         long p95Latency = 0;
+        long p99Latency = 0;
+        long maxLatency = 0;
+        int sampleCount = 0;
         synchronized (latenciesMs) {
             if (!latenciesMs.isEmpty()) {
                 long[] arr = new long[latenciesMs.size()];
@@ -120,9 +125,13 @@ public class SimulatorMetrics {
                     sum += v;
                 }
                 Arrays.sort(arr);
+                sampleCount = arr.length;
+                minLatency = arr[0];
+                maxLatency = arr[arr.length - 1];
                 avgLatency = sum / arr.length;
-                int p95Index = (int) Math.ceil(arr.length * 0.95) - 1;
-                p95Latency = arr[Math.max(0, Math.min(arr.length - 1, p95Index))];
+                p50Latency = percentile(arr, 0.50);
+                p95Latency = percentile(arr, 0.95);
+                p99Latency = percentile(arr, 0.99);
             }
         }
 
@@ -152,11 +161,21 @@ public class SimulatorMetrics {
         map.put("duplicateMismatches", duplicateMismatches.get());
         map.put("unprocessable422", unprocessable422.get());
         map.put("errors", errors.get());
+        map.put("latencySampleCount", sampleCount);
+        map.put("minLatencyMs", minLatency);
+        map.put("p50LatencyMs", p50Latency);
         map.put("avgLatencyMs", avgLatency);
         map.put("p95LatencyMs", p95Latency);
+        map.put("p99LatencyMs", p99Latency);
+        map.put("maxLatencyMs", maxLatency);
         map.put("statusCounts", createStatusMap(pending, paid, rejected));
         map.put("logs", recentLogs);
         return map;
+    }
+
+    private static long percentile(long[] sorted, double p) {
+        int index = (int) Math.ceil(sorted.length * p) - 1;
+        return sorted[Math.max(0, Math.min(sorted.length - 1, index))];
     }
 
     private Map<String, Long> createStatusMap(long pending, long paid, long rejected) {

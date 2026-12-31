@@ -68,6 +68,25 @@
     }
     input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .presets { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .presets-title { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px; }
+    .preset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+    .preset-btn {
+      text-align: left;
+      padding: 9px 11px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-weight: 400;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .preset-btn.active { border-color: var(--accent); background: #142235; }
+    .preset-btn strong { font-size: 0.84rem; color: var(--text); }
+    .preset-btn .preset-meta { font-size: 0.73rem; color: var(--accent); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .preset-btn .preset-desc { font-size: 0.75rem; color: var(--muted); font-weight: 400; }
+    .preset-detail { margin-top: 8px; font-size: 0.8rem; color: var(--muted); }
     button {
       border: 1px solid var(--border);
       background: #23303d;
@@ -102,6 +121,15 @@
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); font-weight: 600; }
+    .lat-row { display: grid; grid-template-columns: 78px 1fr 64px; align-items: center; gap: 10px; margin: 7px 0; font-size: 0.82rem; }
+    .lat-label { color: var(--muted); font-weight: 600; }
+    .lat-track { height: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+    .lat-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.25s ease; }
+    .lat-fill.p95 { background: var(--warn); }
+    .lat-fill.p99, .lat-fill.max { background: var(--err); }
+    .lat-fill.min, .lat-fill.p50 { background: var(--ok); }
+    .lat-val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .lat-note { margin-top: 10px; font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
     .logs {
       max-height: 280px;
       overflow-y: auto;
@@ -155,6 +183,11 @@
         <button onclick="loadBalances()">Refresh /balance</button>
         <button onclick="resetStats()">Reset Counters</button>
       </div>
+      <div class="presets">
+        <div class="presets-title">Burst Presets (click to apply &amp; inspect)</div>
+        <div id="presetGrid" class="preset-grid"></div>
+        <div id="presetDetail" class="preset-detail">Select a preset above to configure count, RPS, duplicate %, and 422 % automatically.</div>
+      </div>
     </section>
 
     <section class="card">
@@ -198,6 +231,21 @@
         </table>
       </section>
     </div>
+
+    <section class="card">
+      <h2>Latency Percentiles <span id="latSample" style="font-weight:400;text-transform:none">(last 500 requests)</span></h2>
+      <div class="lat-row"><span class="lat-label">Min</span><div class="lat-track"><div id="barMin" class="lat-fill min" style="width:0%"></div></div><span id="valMin" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">P50 (Med)</span><div class="lat-track"><div id="barP50" class="lat-fill p50" style="width:0%"></div></div><span id="valP50" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">Avg</span><div class="lat-track"><div id="barAvg" class="lat-fill" style="width:0%"></div></div><span id="valAvg" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">P95</span><div class="lat-track"><div id="barP95" class="lat-fill p95" style="width:0%"></div></div><span id="valP95" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">P99</span><div class="lat-track"><div id="barP99" class="lat-fill p99" style="width:0%"></div></div><span id="valP99" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">Max</span><div class="lat-track"><div id="barMax" class="lat-fill max" style="width:0%"></div></div><span id="valMax" class="lat-val">0ms</span></div>
+      <p class="lat-note">
+        <strong>What P-metrics mean:</strong> <strong>P50</strong> is the median (half of requests are faster).
+        <strong>P95</strong> means 95% of requests finish at or below this time—it catches tail slowdowns
+        (GC pauses, DB lock waits, external timeouts) that averages hide. <strong>P99</strong> highlights the slowest 1%.
+      </p>
+    </section>
 
     <section class="card">
       <h2>Recent Events</h2>
@@ -250,10 +298,20 @@
       }
     }
 
+    let configInitialized = false;
+
     async function pollStats() {
       try {
         const res = await fetch('/api/stats');
         const s = await res.json();
+        if (!configInitialized && s.config) {
+          document.getElementById('pmUrl').value = s.config.pmBaseUrl || 'http://localhost:8080';
+          document.getElementById('merchantUrl').value = s.config.merchantBaseUrl || 'http://localhost:8081';
+          document.getElementById('rps').value = s.config.rps ?? 2;
+          document.getElementById('dupPct').value = s.config.duplicatePercent ?? 15;
+          document.getElementById('unkPct').value = s.config.unknownMerchantPercent ?? 10;
+          configInitialized = true;
+        }
         const badge = document.getElementById('statusBadge');
         badge.textContent = s.running ? 'RUNNING' : 'STOPPED';
         badge.className = 'badge' + (s.running ? ' running' : '');
@@ -266,6 +324,19 @@
         document.getElementById('kErr').textContent = s.errors;
         document.getElementById('kAvg').textContent = s.avgLatencyMs + 'ms';
         document.getElementById('kP95').textContent = s.p95LatencyMs + 'ms';
+
+        const maxLat = Math.max(1, s.maxLatencyMs || 0);
+        const setLat = (id, barId, val) => {
+          document.getElementById(id).textContent = (val ?? 0) + 'ms';
+          document.getElementById(barId).style.width = (((val ?? 0) * 100) / maxLat).toFixed(1) + '%';
+        };
+        document.getElementById('latSample').textContent = `(${s.latencySampleCount ?? 0} / 500 sampled)`;
+        setLat('valMin', 'barMin', s.minLatencyMs);
+        setLat('valP50', 'barP50', s.p50LatencyMs);
+        setLat('valAvg', 'barAvg', s.avgLatencyMs);
+        setLat('valP95', 'barP95', s.p95LatencyMs);
+        setLat('valP99', 'barP99', s.p99LatencyMs);
+        setLat('valMax', 'barMax', s.maxLatencyMs);
 
         const paid = s.statusCounts.PAID || 0;
         const pending = s.statusCounts.PENDING || 0;
@@ -290,6 +361,82 @@
       }
     }
 
+    const PRESETS = [
+      {
+        id: 'smoke',
+        name: 'Smoke',
+        count: 10,
+        rps: 2,
+        dupPct: 0,
+        unkPct: 0,
+        summary: 'Fast happy-path check across merchant-1..3 and all currencies.',
+        detail: 'Sends 10 unique sales at 2 RPS with 0% duplicates and 0% unknown merchants to verify basic SALE -> PENDING -> batch -> BALANCE flow.'
+      },
+      {
+        id: 'idempotency',
+        name: 'Idempotency Storm',
+        count: 40,
+        rps: 10,
+        dupPct: 60,
+        unkPct: 0,
+        summary: 'High duplicate retry rate to verify identical UUIDv7 returns.',
+        detail: 'Sends 40 sales at 10 RPS with 60% duplicate (merchant_id, transaction_id) replays. Expect Dup Mismatch = 0 and all Dup Matched incrementing cleanly.'
+      },
+      {
+        id: 'validation',
+        name: 'Merchant 422',
+        count: 30,
+        rps: 5,
+        dupPct: 0,
+        unkPct: 50,
+        summary: 'Half unknown merchants to exercise CHECK -> 422 mapping.',
+        detail: 'Sends 30 sales at 5 RPS with 50% unknown merchant IDs. Expect ~15 responses with 422 Unprocessable Entity and zero 5xx errors.'
+      },
+      {
+        id: 'mixed',
+        name: 'Mixed Load',
+        count: 60,
+        rps: 10,
+        dupPct: 20,
+        unkPct: 10,
+        summary: 'Balanced realistic mix for 70/30 batch & balance demos.',
+        detail: 'Sends 60 sales at 10 RPS (20% duplicates, 10% unknown merchants). Wait ~30s and click Poll /status to verify the ~70% PAID / ~30% REJECTED split.'
+      },
+      {
+        id: 'stress',
+        name: 'Stress Burst',
+        count: 200,
+        rps: 25,
+        dupPct: 15,
+        unkPct: 5,
+        summary: 'Max burst (200) to pressure latency, pooling, and batch.',
+        detail: 'Queues 200 concurrent sales across the 8 simulator worker threads (15% duplicates, 5% 422s) to inspect avg/p95 latency, HikariCP behavior, and bulk settlement.'
+      }
+    ];
+
+    function renderPresets(activeId) {
+      const grid = document.getElementById('presetGrid');
+      grid.innerHTML = PRESETS.map(p =>
+        `<button type="button" class="preset-btn${p.id === activeId ? ' active' : ''}" onclick="applyPreset('${p.id}')">` +
+        `<strong>${p.name}</strong>` +
+        `<span class="preset-meta">${p.count} req | ${p.rps} RPS | ${p.dupPct}% dup | ${p.unkPct}% 422</span>` +
+        `<span class="preset-desc">${p.summary}</span>` +
+        `</button>`
+      ).join('');
+    }
+
+    function applyPreset(id) {
+      const preset = PRESETS.find(p => p.id === id);
+      if (!preset) return;
+      document.getElementById('burstCount').value = preset.count;
+      document.getElementById('rps').value = preset.rps;
+      document.getElementById('dupPct').value = preset.dupPct;
+      document.getElementById('unkPct').value = preset.unkPct;
+      document.getElementById('presetDetail').textContent = `${preset.name}: ${preset.detail}`;
+      renderPresets(id);
+    }
+
+    renderPresets(null);
     setInterval(pollStats, 1000);
     pollStats();
   </script>
