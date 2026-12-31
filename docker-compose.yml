@@ -1,0 +1,75 @@
+version: "3.8"
+
+services:
+  mysql:
+    image: mysql:5.7
+    container_name: dlocal-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_USER: ${DB_USER:-dlocal}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-dlocal}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --explicit_defaults_for_timestamp=1
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  merchant-app:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      args:
+        MODULE: merchant-app
+    container_name: dlocal-merchant-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SERVER_PORT: 8081
+      DB_URL: jdbc:mysql://mysql:3306/merchant_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USER: ${DB_USER:-dlocal}
+      DB_PASSWORD: ${DB_PASSWORD:-dlocal}
+    ports:
+      - "${MERCHANT_PORT:-8081}:8081"
+
+  payment-manager-app:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      args:
+        MODULE: payment-manager-app
+    container_name: dlocal-payment-manager-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      merchant-app:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: ${PM_PROFILES:-docker,mock-fx}
+      SERVER_PORT: 8080
+      DB_URL: jdbc:mysql://mysql:3306/payment_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USER: ${DB_USER:-dlocal}
+      DB_PASSWORD: ${DB_PASSWORD:-dlocal}
+      MERCHANT_BASE_URL: http://merchant-app:8081
+      FIXER_API_URL: ${FIXER_API_URL:-http://data.fixer.io/api/latest}
+      FIXER_API_KEY: ${FIXER_API_KEY:-}
+      FIXER_CACHE_SECONDS: ${FIXER_CACHE_SECONDS:-30}
+      BATCH_INTERVAL_MS: ${BATCH_INTERVAL_MS:-30000}
+    ports:
+      - "${PM_PORT:-8080}:8080"
+
+volumes:
+  mysql_data:
