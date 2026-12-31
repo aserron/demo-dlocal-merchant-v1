@@ -250,10 +250,20 @@
       }
     }
 
+    let configInitialized = false;
+
     async function pollStats() {
       try {
         const res = await fetch('/api/stats');
         const s = await res.json();
+        if (!configInitialized && s.config) {
+          document.getElementById('pmUrl').value = s.config.pmBaseUrl || 'http://localhost:8080';
+          document.getElementById('merchantUrl').value = s.config.merchantBaseUrl || 'http://localhost:8081';
+          document.getElementById('rps').value = s.config.rps ?? 2;
+          document.getElementById('dupPct').value = s.config.duplicatePercent ?? 15;
+          document.getElementById('unkPct').value = s.config.unknownMerchantPercent ?? 10;
+          configInitialized = true;
+        }
         const badge = document.getElementById('statusBadge');
         badge.textContent = s.running ? 'RUNNING' : 'STOPPED';
         badge.className = 'badge' + (s.running ? ' running' : '');
