@@ -17,7 +17,8 @@ $items = @(
     "docker",
     "scripts",
     "merchant-app",
-    "payment-manager-app"
+    "payment-manager-app",
+    "simulator-app"
 )
 
 foreach ($item in $items) {

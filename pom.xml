@@ -15,6 +15,7 @@
     <modules>
         <module>merchant-app</module>
         <module>payment-manager-app</module>
+        <module>simulator-app</module>
     </modules>
 
     <properties>

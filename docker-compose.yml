@@ -71,5 +71,25 @@ services:
     ports:
       - "${PM_PORT:-8080}:8080"
 
+  simulator-app:
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      args:
+        MODULE: simulator-app
+    container_name: dlocal-simulator-app
+    restart: unless-stopped
+    depends_on:
+      merchant-app:
+        condition: service_started
+      payment-manager-app:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8090
+      PM_BASE_URL: http://payment-manager-app:8080
+      MERCHANT_BASE_URL: http://merchant-app:8081
+    ports:
+      - "${SIMULATOR_PORT:-8090}:8090"
+
 volumes:
   mysql_data:

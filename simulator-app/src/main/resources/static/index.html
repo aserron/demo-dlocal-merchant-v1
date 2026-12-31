@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>dLocal API Simulator &amp; Monitor</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #182028;
+      --border: #2a3642;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.running { color: #052e16; background: var(--ok); border-color: var(--ok); }
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px; display: grid; gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 0.95rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+    input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 0.88rem;
+    }
+    input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    button {
+      border: 1px solid var(--border);
+      background: #23303d;
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { background: #7f1d1d; border-color: var(--err); color: #fecaca; }
+    button:hover { filter: brightness(1.1); }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+    .kpi {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .kpi .label { font-size: 0.76rem; color: var(--muted); }
+    .kpi .value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi.ok .value { color: var(--ok); }
+    .kpi.warn .value { color: var(--warn); }
+    .kpi.err .value { color: var(--err); }
+    .bar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
+    .seg-paid { background: var(--ok); }
+    .seg-pending { background: var(--warn); }
+    .seg-rejected { background: var(--err); }
+    .bar-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; font-size: 0.82rem; color: var(--muted); }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .logs {
+      max-height: 280px;
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.78rem;
+    }
+    .log-row { padding: 3px 0; border-bottom: 1px solid #1c2630; word-break: break-all; }
+    .tag-200, .tag-DUP_OK { color: var(--ok); font-weight: 700; }
+    .tag-422 { color: var(--warn); font-weight: 700; }
+    .tag-ERR, .tag-DUP_ERR { color: var(--err); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>dLocal API Simulator &amp; Monitor</h1>
+    <span id="statusBadge" class="badge">STOPPED</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Traffic Controls</h2>
+      <div class="controls-grid">
+        <label>Payment Manager URL
+          <input id="pmUrl" type="text" value="http://localhost:8080">
+        </label>
+        <label>Merchant URL
+          <input id="merchantUrl" type="text" value="http://localhost:8081">
+        </label>
+        <label>Rate (RPS, 1–50)
+          <input id="rps" type="number" min="1" max="50" value="2">
+        </label>
+        <label>Duplicate Retry % (Idempotency)
+          <input id="dupPct" type="number" min="0" max="90" value="15">
+        </label>
+        <label>Unknown Merchant % (422)
+          <input id="unkPct" type="number" min="0" max="90" value="10">
+        </label>
+        <label>Burst Count
+          <input id="burstCount" type="number" min="1" max="200" value="25">
+        </label>
+      </div>
+      <div class="actions">
+        <button class="primary" onclick="startSim()">Start Load</button>
+        <button class="danger" onclick="stopSim()">Stop</button>
+        <button onclick="sendBurst()">Send Burst</button>
+        <button onclick="refreshStatuses()">Poll /status</button>
+        <button onclick="loadBalances()">Refresh /balance</button>
+        <button onclick="resetStats()">Reset Counters</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Live Metrics</h2>
+      <div class="kpis">
+        <div class="kpi"><div class="label">Total Sent</div><div id="kTotal" class="value">0</div></div>
+        <div class="kpi ok"><div class="label">200 OK</div><div id="kOk" class="value">0</div></div>
+        <div class="kpi ok"><div class="label">Dup Matched</div><div id="kDupOk" class="value">0</div></div>
+        <div class="kpi err"><div class="label">Dup Mismatch</div><div id="kDupErr" class="value">0</div></div>
+        <div class="kpi warn"><div class="label">422 Unknown</div><div id="k422" class="value">0</div></div>
+        <div class="kpi err"><div class="label">Errors</div><div id="kErr" class="value">0</div></div>
+        <div class="kpi"><div class="label">Avg Latency</div><div id="kAvg" class="value">0ms</div></div>
+        <div class="kpi"><div class="label">P95 Latency</div><div id="kP95" class="value">0ms</div></div>
+      </div>
+    </section>
+
+    <div class="two-col">
+      <section class="card">
+        <h2>Tracked Status Distribution (Target: 70% PAID / 30% REJECTED)</h2>
+        <div class="bar">
+          <div id="segPaid" class="seg-paid" style="width:0%"></div>
+          <div id="segPending" class="seg-pending" style="width:0%"></div>
+          <div id="segRejected" class="seg-rejected" style="width:0%"></div>
+        </div>
+        <div class="bar-legend">
+          <span id="legPaid">PAID: 0 (0%)</span>
+          <span id="legPending">PENDING: 0 (0%)</span>
+          <span id="legRejected">REJECTED: 0 (0%)</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Live /balance Reconciliation</h2>
+        <table>
+          <thead>
+            <tr><th>Merchant</th><th>Paid (USD)</th><th>Pending (USD)</th><th>Rejected (USD)</th></tr>
+          </thead>
+          <tbody id="balanceBody">
+            <tr><td colspan="4" style="color:var(--muted)">Click "Refresh /balance" to query</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Recent Events</h2>
+      <div id="logBox" class="logs"></div>
+    </section>
+  </main>
+
+  <script>
+    function currentConfig() {
+      return {
+        pmBaseUrl: document.getElementById('pmUrl').value.trim(),
+        merchantBaseUrl: document.getElementById('merchantUrl').value.trim(),
+        rps: Number(document.getElementById('rps').value) || 2,
+        duplicatePercent: Number(document.getElementById('dupPct').value) || 0,
+        unknownMerchantPercent: Number(document.getElementById('unkPct').value) || 0
+      };
+    }
+
+    async function postJson(url, body) {
+      await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      await pollStats();
+    }
+
+    const startSim = () => postJson('/api/start', currentConfig());
+    const stopSim = () => postJson('/api/stop');
+    const resetStats = () => postJson('/api/reset');
+    const sendBurst = () => {
+      const count = Number(document.getElementById('burstCount').value) || 25;
+      return postJson('/api/burst?count=' + encodeURIComponent(count), currentConfig());
+    };
+    const refreshStatuses = () => postJson('/api/refresh-statuses');
+
+    async function loadBalances() {
+      const res = await fetch('/api/balances');
+      const data = await res.json();
+      const tbody = document.getElementById('balanceBody');
+      tbody.innerHTML = '';
+      for (const [merchant, val] of Object.entries(data)) {
+        const tr = document.createElement('tr');
+        if (val && val.error) {
+          tr.innerHTML = `<td>${merchant}</td><td colspan="3" style="color:var(--err)">${val.error}</td>`;
+        } else {
+          tr.innerHTML = `<td>${merchant}</td><td>${val.total_paid ?? 0}</td><td>${val.total_pending ?? 0}</td><td>${val.total_rejected ?? 0}</td>`;
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function pollStats() {
+      try {
+        const res = await fetch('/api/stats');
+        const s = await res.json();
+        const badge = document.getElementById('statusBadge');
+        badge.textContent = s.running ? 'RUNNING' : 'STOPPED';
+        badge.className = 'badge' + (s.running ? ' running' : '');
+
+        document.getElementById('kTotal').textContent = s.totalSent;
+        document.getElementById('kOk').textContent = s.ok200;
+        document.getElementById('kDupOk').textContent = s.duplicatesMatched;
+        document.getElementById('kDupErr').textContent = s.duplicateMismatches;
+        document.getElementById('k422').textContent = s.unprocessable422;
+        document.getElementById('kErr').textContent = s.errors;
+        document.getElementById('kAvg').textContent = s.avgLatencyMs + 'ms';
+        document.getElementById('kP95').textContent = s.p95LatencyMs + 'ms';
+
+        const paid = s.statusCounts.PAID || 0;
+        const pending = s.statusCounts.PENDING || 0;
+        const rejected = s.statusCounts.REJECTED || 0;
+        const total = Math.max(1, paid + pending + rejected);
+        const pct = v => ((v * 100) / total).toFixed(1);
+
+        document.getElementById('segPaid').style.width = pct(paid) + '%';
+        document.getElementById('segPending').style.width = pct(pending) + '%';
+        document.getElementById('segRejected').style.width = pct(rejected) + '%';
+        document.getElementById('legPaid').textContent = `PAID: ${paid} (${pct(paid)}%)`;
+        document.getElementById('legPending').textContent = `PENDING: ${pending} (${pct(pending)}%)`;
+        document.getElementById('legRejected').textContent = `REJECTED: ${rejected} (${pct(rejected)}%)`;
+
+        const box = document.getElementById('logBox');
+        box.innerHTML = (s.logs || []).map(l =>
+          `<div class="log-row"><span style="color:var(--muted)">${l.time.slice(11, 19)}</span> ` +
+          `<span class="tag-${l.code}">[${l.code}]</span> ${l.message}</div>`
+        ).join('');
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    setInterval(pollStats, 1000);
+    pollStats();
+  </script>
+</body>
+</html>
