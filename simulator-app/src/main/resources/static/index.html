@@ -121,6 +121,15 @@
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); font-weight: 600; }
+    .lat-row { display: grid; grid-template-columns: 78px 1fr 64px; align-items: center; gap: 10px; margin: 7px 0; font-size: 0.82rem; }
+    .lat-label { color: var(--muted); font-weight: 600; }
+    .lat-track { height: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+    .lat-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.25s ease; }
+    .lat-fill.p95 { background: var(--warn); }
+    .lat-fill.p99, .lat-fill.max { background: var(--err); }
+    .lat-fill.min, .lat-fill.p50 { background: var(--ok); }
+    .lat-val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .lat-note { margin-top: 10px; font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
     .logs {
       max-height: 280px;
       overflow-y: auto;
@@ -224,6 +233,21 @@
     </div>
 
     <section class="card">
+      <h2>Latency Percentiles <span id="latSample" style="font-weight:400;text-transform:none">(last 500 requests)</span></h2>
+      <div class="lat-row"><span class="lat-label">Min</span><div class="lat-track"><div id="barMin" class="lat-fill min" style="width:0%"></div></div><span id="valMin" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">P50 (Med)</span><div class="lat-track"><div id="barP50" class="lat-fill p50" style="width:0%"></div></div><span id="valP50" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">Avg</span><div class="lat-track"><div id="barAvg" class="lat-fill" style="width:0%"></div></div><span id="valAvg" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">P95</span><div class="lat-track"><div id="barP95" class="lat-fill p95" style="width:0%"></div></div><span id="valP95" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">P99</span><div class="lat-track"><div id="barP99" class="lat-fill p99" style="width:0%"></div></div><span id="valP99" class="lat-val">0ms</span></div>
+      <div class="lat-row"><span class="lat-label">Max</span><div class="lat-track"><div id="barMax" class="lat-fill max" style="width:0%"></div></div><span id="valMax" class="lat-val">0ms</span></div>
+      <p class="lat-note">
+        <strong>What P-metrics mean:</strong> <strong>P50</strong> is the median (half of requests are faster).
+        <strong>P95</strong> means 95% of requests finish at or below this time—it catches tail slowdowns
+        (GC pauses, DB lock waits, external timeouts) that averages hide. <strong>P99</strong> highlights the slowest 1%.
+      </p>
+    </section>
+
+    <section class="card">
       <h2>Recent Events</h2>
       <div id="logBox" class="logs"></div>
     </section>
@@ -300,6 +324,19 @@
         document.getElementById('kErr').textContent = s.errors;
         document.getElementById('kAvg').textContent = s.avgLatencyMs + 'ms';
         document.getElementById('kP95').textContent = s.p95LatencyMs + 'ms';
+
+        const maxLat = Math.max(1, s.maxLatencyMs || 0);
+        const setLat = (id, barId, val) => {
+          document.getElementById(id).textContent = (val ?? 0) + 'ms';
+          document.getElementById(barId).style.width = (((val ?? 0) * 100) / maxLat).toFixed(1) + '%';
+        };
+        document.getElementById('latSample').textContent = `(${s.latencySampleCount ?? 0} / 500 sampled)`;
+        setLat('valMin', 'barMin', s.minLatencyMs);
+        setLat('valP50', 'barP50', s.p50LatencyMs);
+        setLat('valAvg', 'barAvg', s.avgLatencyMs);
+        setLat('valP95', 'barP95', s.p95LatencyMs);
+        setLat('valP99', 'barP99', s.p99LatencyMs);
+        setLat('valMax', 'barMax', s.maxLatencyMs);
 
         const paid = s.statusCounts.PAID || 0;
         const pending = s.statusCounts.PENDING || 0;
