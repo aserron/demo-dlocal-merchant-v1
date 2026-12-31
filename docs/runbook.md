@@ -14,11 +14,21 @@
 make up
 ```
 
-Default compose profile enables `mock-fx` so you can test immediately without a fixer.io API key. To use live fixer.io rates:
+Default compose profile uses live **Frankfurter API** (`https://api.frankfurter.dev/v1/latest?from=USD`, no key required).
+
+To switch to offline mock rates (includes `ARS`/`UYU`):
 
 ```powershell
-$env:PM_PROFILES = "docker"
+$env:PM_PROFILES = "docker,mock-fx"
+docker compose up -d --build payment-manager-app
+```
+
+To use live **fixer.io** instead:
+
+```powershell
+$env:PM_PROFILES = "docker,fixer"
 $env:FIXER_API_KEY = "<your-key>"
+$env:FIXER_CACHE_SECONDS = "3600"
 docker compose up -d --build payment-manager-app
 ```
 

@@ -17,6 +17,7 @@ import com.dlocal.pm.domain.service.SettlementPolicy;
 import com.dlocal.pm.infrastructure.adapter.out.event.AuditEventListener;
 import com.dlocal.pm.infrastructure.adapter.out.event.SpringDomainEventPublisher;
 import com.dlocal.pm.infrastructure.adapter.out.http.FixerExchangeRateAdapter;
+import com.dlocal.pm.infrastructure.adapter.out.http.FrankfurterExchangeRateAdapter;
 import com.dlocal.pm.infrastructure.adapter.out.http.HttpMerchantVerificationAdapter;
 import com.dlocal.pm.infrastructure.adapter.out.http.StubExchangeRateAdapter;
 import com.dlocal.pm.infrastructure.adapter.out.id.UuidV7Generator;
@@ -108,14 +109,29 @@ public class PaymentAppConfig {
     }
 
     @Bean
-    @Profile("!mock-fx")
-    public ExchangeRatePort fixerExchangeRatePort(Environment env, Clock clock) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Integer.parseInt(resolve(env, "FIXER_CONNECT_TIMEOUT_MS", "fixer.connect.timeout.ms", "2000")));
-        factory.setReadTimeout(Integer.parseInt(resolve(env, "FIXER_READ_TIMEOUT_MS", "fixer.read.timeout.ms", "3000")));
-        RestTemplate fixerRestTemplate = new RestTemplate(factory);
+    @Profile("!mock-fx & !fixer")
+    public ExchangeRatePort frankfurterExchangeRatePort(Environment env, Clock clock) {
+        RestTemplate fxRestTemplate = buildFxRestTemplate(env);
+        String apiUrl = resolve(env, "FRANKFURTER_API_URL", "frankfurter.api.url",
+                "https://api.frankfurter.dev/v1/latest?from=USD");
+        long cacheSeconds = Long.parseLong(resolve(env, "FX_CACHE_SECONDS", "fixer.cache.seconds", "30"));
+        long maxStaleSeconds = Long.parseLong(resolve(env, "FX_MAX_STALE_SECONDS", "fixer.max.stale.seconds", "300"));
+        long backoffSeconds = Long.parseLong(resolve(env, "FX_FAILURE_BACKOFF_SECONDS", "fixer.failure.backoff.seconds", "10"));
+        return new FrankfurterExchangeRateAdapter(
+                fxRestTemplate,
+                apiUrl,
+                Duration.ofSeconds(cacheSeconds),
+                Duration.ofSeconds(maxStaleSeconds),
+                Duration.ofSeconds(backoffSeconds),
+                clock
+        );
+    }
 
-        String apiUrl = resolve(env, "FIXER_API_URL", "fixer.api.url", "http://data.fixer.io/api/latest");
+    @Bean
+    @Profile("fixer")
+    public ExchangeRatePort fixerExchangeRatePort(Environment env, Clock clock) {
+        RestTemplate fixerRestTemplate = buildFxRestTemplate(env);
+        String apiUrl = resolve(env, "FIXER_API_URL", "fixer.api.url", "https://data.fixer.io/api/latest");
         String apiKey = resolve(env, "FIXER_API_KEY", "fixer.api.key", "");
         long cacheSeconds = Long.parseLong(resolve(env, "FIXER_CACHE_SECONDS", "fixer.cache.seconds", "30"));
         long maxStaleSeconds = Long.parseLong(resolve(env, "FIXER_MAX_STALE_SECONDS", "fixer.max.stale.seconds", "300"));
@@ -129,6 +145,13 @@ public class PaymentAppConfig {
                 Duration.ofSeconds(backoffSeconds),
                 clock
         );
+    }
+
+    private RestTemplate buildFxRestTemplate(Environment env) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Integer.parseInt(resolve(env, "FIXER_CONNECT_TIMEOUT_MS", "fixer.connect.timeout.ms", "2000")));
+        factory.setReadTimeout(Integer.parseInt(resolve(env, "FIXER_READ_TIMEOUT_MS", "fixer.read.timeout.ms", "3000")));
+        return new RestTemplate(factory);
     }
 
     @Bean
