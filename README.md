@@ -8,6 +8,7 @@ Java 8 + Spring Framework 5 + Embedded Jetty 9.4 + MySQL 5.7 implementation of t
 |---|---|---|
 | `merchant-app` | `8081` | `GET /check/{merchantId}` (`200 OK` / `404 Not Found`) |
 | `payment-manager-app` | `8080` | `POST /sale`, `GET /status/{id}`, `GET /balance`, and 30s batch job (`PENDING` -> 70% `PAID` / 30% `REJECTED`) |
+| `simulator-app` | `8090` | Web dashboard to control load/bursts, duplicate retries, `422` tests, live latency, status split, and `/balance` reconciliation |
 
 ## Key Technical Highlights
 

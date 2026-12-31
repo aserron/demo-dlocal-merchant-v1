@@ -20,10 +20,14 @@ public final class Money {
     }
 
     public static Money ofPositive(BigDecimal raw) {
-        if (raw == null || raw.compareTo(BigDecimal.ZERO) <= 0) {
+        if (raw == null) {
             throw new InvalidRequestException("amount must be greater than zero");
         }
-        return new Money(raw);
+        BigDecimal rounded = raw.setScale(SCALE, RoundingMode.HALF_UP);
+        if (rounded.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidRequestException("amount must be greater than zero");
+        }
+        return new Money(rounded);
     }
 
     public static Money ofZeroOrPositive(BigDecimal raw) {
